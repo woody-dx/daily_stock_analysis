@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 > For user-friendly release highlights, see the [GitHub Releases](https://github.com/ZhuLinsen/daily_stock_analysis/releases) page.
 
 ## [Unreleased]
+- [改进] MA120 扫描报告升级为"独立机会"视图：买入区按行业簇聚合（簇强度+持仓上限建议+簇内"位置最深/股息最高"双候选），金融三行业跨行业风格重叠提示，报告脚注新增历史轮动节奏提示；依据 5 年池内相关性与轮动实测。
+- [新功能] 新增 MA120 红利选股扫描（`python main.py --ma120-scan`）：基本面闸门（PE/股息率TTM/市值/非ST）+ MA120 四级买卖区间 + EY 预期股息率分红缩水预警与复核雷达 + 精选标签 + 大盘 MA120 标签 + 池成员变动日志，报告推送复用现有通知渠道；新增 13 个 `MA120_*` 可选配置项，详见 `docs/ma120-screener.md`。
+- [文档] `docs/ma120-screener.md` 新增自包含策略简介，可用于 Web 展示与策略问股等场景。
+- [改进] 定时任务支持 `SCHEDULE_TASK=ma120_scan` 配置：`python main.py --schedule` 与 Docker analyzer 容器按配置在每日定时点自动执行 MA120 红利选股扫描并推送，默认 `analysis` 保持原每日自选股分析行为。
 - [修复] 统一等价股票代码的本地日线候选与同源窗口解析；冲突沪深交易所代码不再降级匹配裸码，回测仅接受快照或交易日历确认的起点，并在同一起点中优先完整的单一代码窗口。
 <!-- 新条目格式：- [类型] 描述（类型取值：新功能/改进/修复/文档/测试/chore）-->
 <!-- 每条独立一行追加到本段末尾，无需分类标题，合并时冲突最小 -->

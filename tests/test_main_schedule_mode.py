@@ -2208,6 +2208,59 @@ class MainScheduleModeTestCase(unittest.TestCase):
         main._LazyPipelineDescriptor._resolved = None
         main._env_bootstrapped = False
 
+    def test_run_scheduled_task_defaults_to_full_analysis(self) -> None:
+        """SCHEDULE_TASK 未配置时默认走每日自选股分析流水线。"""
+        args = self._make_args()
+        config = self._make_config()
+        with patch("main.run_full_analysis", return_value=True) as run_full_analysis:
+            self.assertTrue(main._run_scheduled_task(config, args, ["600519"], raise_errors=True))
+        run_full_analysis.assert_called_once_with(config, args, ["600519"], raise_errors=True)
+
+    def test_run_scheduled_task_cli_path_keeps_default_raise_errors(self) -> None:
+        """CLI schedule 路径（未显式传 raise_errors）沿用 False，保持既有语义。"""
+        args = self._make_args()
+        config = self._make_config()
+        with patch("main.run_full_analysis", return_value=True) as run_full_analysis:
+            self.assertTrue(main._run_scheduled_task(config, args, ["600519"]))
+        run_full_analysis.assert_called_once_with(config, args, ["600519"])
+
+    def test_run_scheduled_task_ma120_scan_on_trading_day(self) -> None:
+        """SCHEDULE_TASK=ma120_scan 且 A 股交易日时调用 MA120 扫描。"""
+        args = self._make_args()
+        config = self._make_config(
+            schedule_task="ma120_scan",
+            trading_day_check_enabled=True,
+        )
+        scan_result = MagicMock()
+        with patch("src.core.trading_calendar.get_open_markets_today", return_value={"cn"}), \
+             patch("src.services.ma120_screener.run_ma120_scan", return_value=scan_result) as run_scan:
+            self.assertTrue(main._run_scheduled_task(config, args, ["600519"]))
+        run_scan.assert_called_once()
+        self.assertEqual(run_scan.call_args.kwargs.get("send_notification"), True)
+
+    def test_run_scheduled_task_ma120_scan_skips_non_trading_day(self) -> None:
+        """SCHEDULE_TASK=ma120_scan 且 A 股非交易日时跳过扫描，视为成功。"""
+        args = self._make_args()
+        config = self._make_config(
+            schedule_task="ma120_scan",
+            trading_day_check_enabled=True,
+        )
+        with patch("src.core.trading_calendar.get_open_markets_today", return_value={"us"}), \
+             patch("src.services.ma120_screener.run_ma120_scan") as run_scan:
+            self.assertTrue(main._run_scheduled_task(config, args, ["600519"]))
+        run_scan.assert_not_called()
+
+    def test_run_scheduled_task_ma120_scan_failure_returns_false(self) -> None:
+        """MA120 扫描核心数据源失败（返回 None）时报告失败。"""
+        args = self._make_args()
+        config = self._make_config(
+            schedule_task="ma120_scan",
+            trading_day_check_enabled=True,
+        )
+        with patch("src.core.trading_calendar.get_open_markets_today", return_value={"cn"}), \
+             patch("src.services.ma120_screener.run_ma120_scan", return_value=None):
+            self.assertFalse(main._run_scheduled_task(config, args, ["600519"]))
+
 
 if __name__ == "__main__":
     unittest.main()

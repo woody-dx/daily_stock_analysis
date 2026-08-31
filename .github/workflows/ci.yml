@@ -118,6 +118,8 @@ jobs:
           from src.storage import DatabaseManager; print('✅ storage')
           from src.notification import NotificationService; print('✅ notification')
           from data_provider import DataFetcherManager; print('✅ data_provider')
+          from data_provider.market_snapshot import fetch_market_snapshot; print('✅ market_snapshot')
+          from src.services.ma120_screener import run_ma120_scan; print('✅ ma120_screener')
           from src.analyzer import GeminiAnalyzer; print('✅ analyzer')
           from src.patches.eastmoney_patch import eastmoney_patch; print('✅ patch')
           from bot.dispatcher import CommandDispatcher; print('✅ bot')

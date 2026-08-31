@@ -4,7 +4,71 @@
 
 如果本文件与仓库中的脚本、工作流、代码现状不一致，以实际可执行内容为准，并在相关改动中顺手修正文档，避免规则继续漂移。
 
-## 1. 硬规则
+## 1. LLM 编码行为准则
+
+Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
+
+**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
+
+### 1. Think Before Coding
+
+**Don't assume. Don't hide confusion. Surface tradeoffs.**
+
+Before implementing:
+- State your assumptions explicitly. If uncertain, ask.
+- If multiple interpretations exist, present them - don't pick silently.
+- If a simpler approach exists, say so. Push back when warranted.
+- If something is unclear, stop. Name what's confusing. Ask.
+
+### 2. Simplicity First
+
+**Minimum code that solves the problem. Nothing speculative.**
+
+- No features beyond what was asked.
+- No abstractions for single-use code.
+- No "flexibility" or "configurability" that wasn't requested.
+- No error handling for impossible scenarios.
+- If you write 200 lines and it could be 50, rewrite it.
+
+Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
+
+### 3. Surgical Changes
+
+**Touch only what you must. Clean up only your own mess.**
+
+When editing existing code:
+- Don't "improve" adjacent code, comments, or formatting.
+- Don't refactor things that aren't broken.
+- Match existing style, even if you'd do it differently.
+- If you notice unrelated dead code, mention it - don't delete it.
+
+When your changes create orphans:
+- Remove imports/variables/functions that YOUR changes made unused.
+- Don't remove pre-existing dead code unless asked.
+
+The test: Every changed line should trace directly to the user's request.
+
+### 4. Goal-Driven Execution
+
+**Define success criteria. Loop until verified.**
+
+Transform tasks into verifiable goals:
+- "Add validation" → "Write tests for invalid inputs, then make them pass"
+- "Fix the bug" → "Write a test that reproduces it, then make them pass"
+- "Refactor X" → "Ensure tests pass before and after"
+
+For multi-step tasks, state a brief plan:
+```
+1. [Step] → verify: [check]
+2. [Step] → verify: [check]
+3. [Step] → verify: [check]
+```
+
+Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
+
+**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+
+## 2. 硬规则
 
 - 遵循现有目录边界：
   - 后端逻辑优先放在 `src/`、`data_provider/`、`api/`、`bot/`
@@ -26,13 +90,13 @@
 - 变更中英双语文档之一时，需评估另一份是否需要同步；若未同步，交付说明里要写明原因。
 - 注释、docstring、日志文案以清晰准确为准，不强制要求英文，但应与文件语境保持一致。
 
-## 1.1 PR 标题规范（非阻断建议）
+## 2.1 PR 标题规范（非阻断建议）
 
 - 推荐使用 `<类型>: <修改内容>` 作为 PR 标题，例如 `fix: 修复大盘分析历史记录丢失`，优先类型为 `fix`/`feat`/`refactor`/`docs`/`chore`/`test`/`ci`。
 - 标题应描述实际变更内容，建议不添加 `[codex]`、`codex`、`autocode`、`copilot` 或其他工具/agent 来源前缀。
 - 该规范仅用于协作可读性与一致性提示，不应单独作为 review process blocker。
 
-## 1.2 贡献质量底线
+## 2.2 贡献质量底线
 
 - 本仓库不接受以堆叠代码量、扩大 diff 面、补丁式响应 review 来替代真实设计收敛的 PR。
 - 贡献质量以是否解决明确问题、是否最小化影响面、是否保持现有契约一致、是否覆盖真实风险路径为准；不以新增行数、文件数量、功能宣传或“看起来完整”为准。
@@ -41,7 +105,7 @@
 - review 反馈后，不接受只在被指出的位置追加局部 patch。作者必须重新检查同一业务语义涉及的所有入口、配置、测试、文档、workflow 和用户可见路径。
 - 如果一个 PR 在多轮 review 后仍持续出现同类契约漂移、重复 fallback、测试绕过真实风险层、PR body 与实际 diff 不一致等问题，维护者可以要求关闭重做，而不是继续逐点 review。
 
-## 2. AI 协作资产治理
+## 3. AI 协作资产治理
 
 - `AGENTS.md` 是仓库内 AI 协作规则的唯一真源。
 - `CLAUDE.md` 必须是指向 `AGENTS.md` 的软链接，用于兼容 Claude 生态。
@@ -55,9 +119,9 @@
 python scripts/check_ai_assets.py
 ```
 
-## 3. 仓库速览
+## 4. 仓库速览
 
-- 项目定位：股票智能分析系统，覆盖 A 股、港股、美股。
+- 项目定位：股票智能分析系统，覆盖 A 股、港股、美股、日股、韩股、台股和 ETF。
 - 主流程：抓取数据 -> 技术分析/新闻检索 -> LLM 分析 -> 生成报告 -> 通知推送。
 - 关键入口：
   - `main.py`：分析任务主入口
@@ -72,6 +136,7 @@ python scripts/check_ai_assets.py
   - `src/reports/`：报告生成
   - `src/schemas/`：Schema / 数据结构
   - `data_provider/`：多数据源适配与 fallback
+  - `strategies/`：Agent 策略问股的内置策略 YAML 配置
   - `api/`：FastAPI API
   - `bot/`：机器人接入
   - `scripts/`：本地脚本
@@ -79,7 +144,7 @@ python scripts/check_ai_assets.py
   - `tests/`：pytest 测试
   - `docs/`：文档与说明
 
-## 4. 常用命令
+## 5. 常用命令
 
 ### 运行应用
 
@@ -105,6 +170,10 @@ python -m pytest -m "not network"
 python -m py_compile <changed_python_files>
 ```
 
+- `ci_gate.sh` 支持分阶段执行，可只跑对应阶段：`syntax` / `flake8` / `deterministic` / `offline-tests`。
+- 测试标记见 `setup.cfg`：默认跑 `python -m pytest -m "not network"`；`@pytest.mark.network` 用例依赖外部服务，只在 network-smoke 观测项中运行。
+- `scripts/test.sh` 提供 `quick`（单只股票全流程）/ `code` / `yfinance` 子命令用于确定性 smoke。
+
 ### Web / Desktop
 
 ```bash
@@ -126,7 +195,7 @@ gh pr checks <pr_number>
 gh run view <run_id> --log-failed
 ```
 
-## 5. 默认工作流
+## 6. 默认工作流
 
 1. 先判断任务类型：`fix / feat / refactor / docs / chore / test / review`
 2. 先读现有实现、配置、测试、脚本、工作流和文档，再动手修改。
@@ -143,7 +212,7 @@ gh run view <run_id> --log-failed
    - 风险点
    - 回滚方式
 
-## 6. 验证矩阵
+## 7. 验证矩阵
 
 ### CI 覆盖原则
 
@@ -154,9 +223,10 @@ gh run view <run_id> --log-failed
 | `ai-governance` | `.github/workflows/ci.yml` | 校验 `AGENTS.md` / `CLAUDE.md` / `.github` 指令 / `.claude/skills` 关系 | 是 |
 | `backend-gate` | `.github/workflows/ci.yml` | 执行 `./scripts/ci_gate.sh` | 是 |
 | `docker-build` | `.github/workflows/ci.yml` | Docker 构建与关键模块导入 smoke | 是 |
+| `desktop-futu-package-windows/macos` | `.github/workflows/ci.yml` | Futu 桌面打包验证；仅 `main.py`、`requirements.txt`、Futu broker、桌面打包脚本等路径改动时触发 | 是（触发时） |
 | `web-gate` | `.github/workflows/ci.yml` | 前端改动时执行 `npm run lint` + `npm run build` | 是（触发时） |
 | `network-smoke` | `.github/workflows/network-smoke.yml` | `pytest -m network` + `scripts/test.sh quick` | 否，观测项 |
-| `pr-review` | `.github/workflows/pr-review.yml` | PR 静态检查 + AI 审查 + 自动标签 | 否，辅助项 |
+| `pr-review` | `.github/workflows/pr-review.yml` | 元数据安全检查 + AI 审查；**已暂停自动触发，仅维护者按 PR 编号手动运行**，不会检出 fork PR 代码 | 否，辅助项 |
 
 若 PR 上已有对应 CI 结果，可直接引用 CI 结论；若 CI 未覆盖改动面，或本地与 CI 环境差异较大，需要补充说明本地验证与缺口。
 
@@ -200,7 +270,7 @@ gh run view <run_id> --log-failed
   - 优先确认 timeout、retry、fallback、异常文案、降级路径是否仍然成立。
   - 若未执行在线验证，必须明确写出原因。
 
-## 7. 稳定性护栏
+## 8. 稳定性护栏
 
 - 配置与运行入口：
   - 修改 `.env` 语义、默认值、CLI 参数、服务启动方式、调度语义时，要同时评估本地运行、Docker、GitHub Actions、API、Web、Desktop 的影响。
@@ -221,9 +291,9 @@ gh run view <run_id> --log-failed
 
 - 工作流 / 发布 / 打包：
   - 修改自动 tag、Release、Docker 发布、日常分析或桌面端打包流程时，要评估触发条件、产物路径、权限边界和回滚方式。
-  - 自动 tag 默认保持 opt-in：只有 commit title 含 `#patch`、`#minor`、`#major` 才触发版本号更新，除非需求明确要求改变发布策略。
+  - 自动 tag 默认保持 opt-in：只有 commit message 含 `#patch`、`#minor`、`#major` 才触发版本号更新，除非需求明确要求改变发布策略。
 
-## 8. Issue / PR / Skill 工作流
+## 9. Issue / PR / Skill 工作流
 
 - 仓库内已有以下 skill，可优先复用：
   - `.claude/skills/analyze-issue/SKILL.md`
@@ -250,7 +320,7 @@ gh run view <run_id> --log-failed
   - 缺少回滚方案
   - 反复出现未收敛的契约漂移、补丁堆叠或验证证据失真
 
-## 8.1 Review 反馈处理与补丁堆叠禁止
+## 9.1 Review 反馈处理与补丁堆叠禁止
 
 当你处理 review 反馈时，禁止只在 reviewer 点名的位置追加局部 patch 后声称“已全部修复”。你必须先重新理解 reviewer 指出的业务契约，再检查同一语义涉及的所有入口、配置、测试、文档、workflow 和用户可见路径。
 
@@ -276,7 +346,7 @@ gh run view <run_id> --log-failed
 
 CI 通过只能说明自动检查通过，不能替代人工语义收敛，也不能单独证明 reviewer 指出的反例已经关闭。
 
-## 9. 交付与发布
+## 10. 交付与发布
 
 - 默认交付结构：
   - `改了什么`
@@ -286,6 +356,7 @@ CI 通过只能说明自动检查通过，不能替代人工语义收敛，也�
   - `风险点`
   - `回滚方式`
 - 如果是 `docs` 任务，可直接写：`Docs only, tests not run`，但仍需说明是否核对了命令和文件名。
-- 自动 tag 默认不触发，只有 commit title 包含 `#patch`、`#minor`、`#major` 才会触发版本号更新。
+- 自动 tag 默认不触发，只有 commit message 包含 `#patch`、`#minor`、`#major` 才会触发版本号更新。
 - 手动打 tag 必须使用 annotated tag。
 - 用户可见变更优先通过 PR 合入，并补齐 label 与验证说明。
+

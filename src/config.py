@@ -1029,6 +1029,7 @@ class Config:
     schedule_time: str = "18:00"              # 每日推送时间（HH:MM 格式）
     schedule_times: List[str] = field(default_factory=lambda: ["18:00"])
     schedule_run_immediately: bool = True     # 启动时是否立即执行一次
+    schedule_task: str = "analysis"           # 定时任务类型：analysis(默认，每日自选股分析) / ma120_scan(MA120 红利选股扫描)
     run_immediately: bool = True              # 启动时是否立即执行一次（非定时模式）
     market_review_enabled: bool = True        # 是否启用大盘复盘
     daily_market_context_enabled: bool = True   # 是否将大盘环境摘要用于个股分析 Prompt 与保守护栏
@@ -1037,6 +1038,22 @@ class Config:
     market_review_color_scheme: str = "green_up"
     # 交易日检查：默认启用，非交易日跳过执行；设为 false 或 --force-run 可强制执行（Issue #373）
     trading_day_check_enabled: bool = True
+
+    # === MA120 红利选股扫描（点金术）配置 ===
+    # 详见 docs/ma120-screener.md；全部可选项，不配置时使用默认值即可运行
+    ma120_buy_ratio: float = 0.88            # 买入线：现价/MA120 ≤ 该值触发买入信号
+    ma120_sell_ratio: float = 1.12           # 卖出线：现价/MA120 ≥ 该值触发卖出信号
+    ma120_near_buy_ratio: float = 0.95       # 接近击球区上沿
+    ma120_pe_max: float = 20.0               # 基本面闸门：PE 上限（快照口径）
+    ma120_div_yield_min: float = 0.03        # 进池最低 TTM 股息率
+    ma120_div_yield_scan: float = 0.02       # 复核扫描带下限（EY 复核标注用）
+    ma120_mktcap_min_yi: float = 50.0        # 总市值下限（亿元）
+    ma120_ey_warning_min: float = 0.02       # 池内 EY 分红缩水预警线
+    ma120_ey_review_min: float = 0.03        # 复核带 EY 达标线
+    ma120_plus_div_yield_min: float = 0.04   # 精选标签最低股息率
+    ma120_plus_roe_large: float = 10.0       # 精选 ROE 门槛（市值 > 分层线时）
+    ma120_plus_roe_small: float = 15.0       # 精选 ROE 门槛（市值 ≤ 分层线时）
+    ma120_plus_large_cap_yi: float = 500.0   # 精选 ROE 分层市值线（亿元）
 
     # === 实时行情增强数据配置 ===
     # 实时行情开关（关闭后使用历史收盘价进行分析）
@@ -1610,6 +1627,11 @@ class Config:
             default='',
             prefer_env_file=True,
         )
+        schedule_task_value = cls._resolve_env_value(
+            'SCHEDULE_TASK',
+            default='analysis',
+            prefer_env_file=True,
+        )
 
         report_language_raw = cls._resolve_report_language_env_value(
             preexisting_report_language
@@ -1987,6 +2009,7 @@ class Config:
                 fallback_time=(schedule_time_value or '18:00').strip() or '18:00',
             ),
             schedule_run_immediately=schedule_run_immediately,
+            schedule_task=(schedule_task_value or 'analysis').strip() or 'analysis',
             run_immediately=legacy_run_immediately,
             market_review_enabled=os.getenv('MARKET_REVIEW_ENABLED', 'true').lower() == 'true',
             daily_market_context_enabled=os.getenv('DAILY_MARKET_CONTEXT_ENABLED', 'true').lower() == 'true',
@@ -1996,6 +2019,20 @@ class Config:
             market_review_color_scheme=cls._parse_market_review_color_scheme(
                 os.getenv('MARKET_REVIEW_COLOR_SCHEME', 'green_up')
             ),
+            # === MA120 红利选股扫描（点金术）配置 ===
+            ma120_buy_ratio=parse_env_float(os.getenv('MA120_BUY_RATIO'), 0.88, field_name='MA120_BUY_RATIO', minimum=0.1, maximum=2.0),
+            ma120_sell_ratio=parse_env_float(os.getenv('MA120_SELL_RATIO'), 1.12, field_name='MA120_SELL_RATIO', minimum=1.0, maximum=3.0),
+            ma120_near_buy_ratio=parse_env_float(os.getenv('MA120_NEAR_BUY_RATIO'), 0.95, field_name='MA120_NEAR_BUY_RATIO', minimum=0.1, maximum=2.0),
+            ma120_pe_max=parse_env_float(os.getenv('MA120_PE_MAX'), 20.0, field_name='MA120_PE_MAX', minimum=1.0, maximum=200.0),
+            ma120_div_yield_min=parse_env_float(os.getenv('MA120_DIV_YIELD_MIN'), 0.03, field_name='MA120_DIV_YIELD_MIN', minimum=0.0, maximum=0.5),
+            ma120_div_yield_scan=parse_env_float(os.getenv('MA120_DIV_YIELD_SCAN'), 0.02, field_name='MA120_DIV_YIELD_SCAN', minimum=0.0, maximum=0.5),
+            ma120_mktcap_min_yi=parse_env_float(os.getenv('MA120_MKTCAP_MIN_YI'), 50.0, field_name='MA120_MKTCAP_MIN_YI', minimum=0.0),
+            ma120_ey_warning_min=parse_env_float(os.getenv('MA120_EY_WARNING_MIN'), 0.02, field_name='MA120_EY_WARNING_MIN', minimum=0.0, maximum=0.5),
+            ma120_ey_review_min=parse_env_float(os.getenv('MA120_EY_REVIEW_MIN'), 0.03, field_name='MA120_EY_REVIEW_MIN', minimum=0.0, maximum=0.5),
+            ma120_plus_div_yield_min=parse_env_float(os.getenv('MA120_PLUS_DIV_YIELD_MIN'), 0.04, field_name='MA120_PLUS_DIV_YIELD_MIN', minimum=0.0, maximum=0.5),
+            ma120_plus_roe_large=parse_env_float(os.getenv('MA120_PLUS_ROE_LARGE'), 10.0, field_name='MA120_PLUS_ROE_LARGE', minimum=0.0, maximum=100.0),
+            ma120_plus_roe_small=parse_env_float(os.getenv('MA120_PLUS_ROE_SMALL'), 15.0, field_name='MA120_PLUS_ROE_SMALL', minimum=0.0, maximum=100.0),
+            ma120_plus_large_cap_yi=parse_env_float(os.getenv('MA120_PLUS_LARGE_CAP_YI'), 500.0, field_name='MA120_PLUS_LARGE_CAP_YI', minimum=0.0),
             trading_day_check_enabled=os.getenv('TRADING_DAY_CHECK_ENABLED', 'true').lower() != 'false',
             webui_enabled=os.getenv('WEBUI_ENABLED', 'false').lower() == 'true',
             webui_host=os.getenv('WEBUI_HOST', '127.0.0.1'),

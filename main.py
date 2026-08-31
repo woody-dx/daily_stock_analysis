@@ -285,6 +285,7 @@ def parse_arguments() -> argparse.Namespace:
   python main.py --single-notify    # 启用单股推送模式（每分析完一只立即推送）
   python main.py --schedule         # 启用定时任务模式
   python main.py --market-review    # 仅运行大盘复盘
+  python main.py --ma120-scan       # MA120 红利选股扫描（点金术）
         '''
     )
 
@@ -354,6 +355,12 @@ def parse_arguments() -> argparse.Namespace:
         '--market-review',
         action='store_true',
         help='仅运行大盘复盘分析'
+    )
+
+    parser.add_argument(
+        '--ma120-scan',
+        action='store_true',
+        help='MA120 红利选股扫描（点金术）：基本面闸门 + MA120 分级 + EY 预警 + 池变动日志'
     )
 
     parser.add_argument(
@@ -1075,13 +1082,52 @@ def run_full_analysis(
         return False
 
 
+def _run_scheduled_task(
+    config: Config,
+    args: argparse.Namespace,
+    stock_codes: Optional[List[str]] = None,
+    *,
+    raise_errors: bool = False,
+) -> bool:
+    """按 SCHEDULE_TASK 配置执行定时任务。
+
+    - analysis（默认）：每日自选股分析流水线
+    - ma120_scan：MA120 红利选股扫描（点金术），含交易日检查与通知
+
+    ``raise_errors`` 仅作用于 analysis 分支，沿用调用方（CLI schedule /
+    runtime scheduler）既有异常语义。
+    """
+    task = (getattr(config, 'schedule_task', 'analysis') or 'analysis').strip()
+    if task == 'ma120_scan':
+        from src.services.ma120_screener import run_ma120_scan
+
+        if getattr(config, 'trading_day_check_enabled', True):
+            from src.core.trading_calendar import get_open_markets_today
+            open_markets = get_open_markets_today()
+            if 'cn' not in open_markets:
+                logger.info("今日 A 股为非交易日，跳过 MA120 扫描。")
+                return True
+
+        logger.info("定时任务: MA120 红利选股扫描（点金术）")
+        scan_result = run_ma120_scan(config, send_notification=True)
+        if scan_result is None:
+            logger.error("MA120 扫描失败：核心数据源不可用")
+            return False
+        return True
+
+    logger.info("定时任务: 每日自选股分析")
+    if raise_errors:
+        return run_full_analysis(config, args, stock_codes, raise_errors=True)
+    return run_full_analysis(config, args, stock_codes)
+
+
 def run_scheduled_analysis(
     config: Config,
     args: argparse.Namespace,
     stock_codes: Optional[List[str]] = None,
 ) -> bool:
     """Run scheduled analysis with failures propagated to the scheduler."""
-    return run_full_analysis(config, args, stock_codes, raise_errors=True)
+    return _run_scheduled_task(config, args, stock_codes, raise_errors=True)
 
 
 def _run_analysis_with_runtime_scheduler_lock(
@@ -1521,6 +1567,28 @@ def main() -> int:
             )
             return 0
 
+        # 模式1b: MA120 红利选股扫描（点金术）
+        if getattr(args, 'ma120_scan', False):
+            from src.services.ma120_screener import run_ma120_scan
+
+            if not getattr(args, 'force_run', False) and getattr(config, 'trading_day_check_enabled', True):
+                from src.core.trading_calendar import get_open_markets_today
+                open_markets = get_open_markets_today()
+                if 'cn' not in open_markets:
+                    logger.info("今日 A 股为非交易日，跳过 MA120 扫描。可使用 --force-run 强制执行。")
+                    return 0
+
+            logger.info("模式: MA120 红利选股扫描（点金术）")
+            scan_result = run_ma120_scan(
+                config,
+                send_notification=not args.no_notify and not args.dry_run,
+                dry_run=bool(getattr(args, 'dry_run', False)),
+            )
+            if scan_result is None:
+                logger.error("MA120 扫描失败：核心数据源不可用")
+                return 1
+            return 0
+
         # 模式2: 定时任务模式
         if args.schedule or config.schedule_enabled:
             if start_serve:
@@ -1554,7 +1622,7 @@ def main() -> int:
 
             def scheduled_task():
                 runtime_config = _reload_runtime_config()
-                run_full_analysis(runtime_config, args, scheduled_stock_codes)
+                _run_scheduled_task(runtime_config, args, scheduled_stock_codes)
 
             background_tasks = []
             if getattr(config, 'agent_event_monitor_enabled', False):
