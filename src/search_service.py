@@ -1717,6 +1717,10 @@ class SearXNGSearchProvider(BaseSearchProvider):
     PUBLIC_INSTANCES_MAX_ATTEMPTS = 3
     PUBLIC_INSTANCES_TIMEOUT_SECONDS = 5
     SELF_HOSTED_TIMEOUT_SECONDS = 10
+    # 免费新闻上游引擎（duckduckgo news 等）偶发限流返回空结果而非异常，
+    # 对空结果在同一实例上重试几次，命中限流恢复窗口。
+    EMPTY_RESULT_RETRY_ATTEMPTS = 3
+    EMPTY_RESULT_RETRY_DELAY_SECONDS = 0.3
 
     _public_instances_cache: Optional[Tuple[float, List[str]]] = None
     _public_instances_stale_retry_after: float = 0.0
@@ -1761,16 +1765,6 @@ class SearXNGSearchProvider(BaseSearchProvider):
             raw_text = getattr(response, "text", "")
             body = raw_text if isinstance(raw_text, str) else ""
             return f"HTTP {response.status_code}: {body[:200]}"
-
-    @staticmethod
-    def _time_range(days: int) -> str:
-        if days <= 1:
-            return "day"
-        if days <= 7:
-            return "week"
-        if days <= 30:
-            return "month"
-        return "year"
 
     @classmethod
     def _search_latency_seconds(cls, instance_data: Dict[str, Any]) -> float:
@@ -1906,13 +1900,16 @@ class SearXNGSearchProvider(BaseSearchProvider):
             search_url = base if base.endswith("/search") else base + "/search"
 
             headers = {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
+                # 自建/公共 SearXNG 的 botdetection 会拦浏览器与 curl UA，放行请求库 UA
+                "User-Agent": "python-requests/2.31.0"
             }
             params = {
                 "q": query,
                 "format": "json",
-                "time_range": self._time_range(days),
+                # 显式指定实测稳定的免费新闻引擎（categories=news 的默认调度
+                # 在部分 searxng 版本上不可靠，返回空结果）；引擎需支持 publishedDate
+                # 供 DSA 新闻时效过滤使用。
+                "engines": "duckduckgo news,chinaso news,hackernews,wikinews",
                 "pageno": 1,
             }
 
@@ -2074,6 +2071,33 @@ class SearXNGSearchProvider(BaseSearchProvider):
                 retry_enabled=retry_enabled,
             )
             response.search_time = time.time() - start_time
+
+            # 免费上游引擎可能返回"成功但空结果"（限流/瞬时抽风）。
+            # 仅对自托管单实例（显式配置一个 URL）空结果重试，避免限流恢复窗口；
+            # 多实例与公共实例模式保留原始 failover（空结果直接尝试下一实例）语义。
+            if (
+                response.success
+                and not response.results
+                and len(self._base_urls) == 1
+            ):
+                for attempt in range(1, self.EMPTY_RESULT_RETRY_ATTEMPTS):
+                    time.sleep(self.EMPTY_RESULT_RETRY_DELAY_SECONDS)
+                    logger.info(
+                        "[%s] 实例 %s 空结果(第%s次重试)，重试 '%s'",
+                        self.name, base_url, attempt, query,
+                    )
+                    response = self._do_search(
+                        query,
+                        base_url,
+                        max_results,
+                        days=days,
+                        timeout=timeout,
+                        retry_enabled=retry_enabled,
+                    )
+                    response.search_time = time.time() - start_time
+                    if response.results:
+                        break
+
             if response.success:
                 logger.info(
                     "[%s] 搜索 '%s' 成功，实例=%s，返回 %s 条结果，耗时 %.2fs",

@@ -104,6 +104,36 @@ class TestSearXNGSearchProvider(unittest.TestCase):
         self.assertEqual(result.source, "example.com")
 
     @patch("src.search_service._get_with_retry")
+    def test_empty_result_retries_same_instance(self, mock_get):
+        """免费上游引擎偶发返回空结果时应重试，命中恢复窗口后返回结果。"""
+        fresh_date = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        mock_get.side_effect = [
+            self._response(json_payload={"results": []}),
+            self._response(json_payload={"results": []}),
+            self._response(
+                json_payload={
+                    "results": [
+                        {
+                            "title": "Retried Article",
+                            "url": "https://example.com/r",
+                            "content": "Found after retry",
+                            "publishedDate": fresh_date,
+                        }
+                    ]
+                }
+            ),
+        ]
+
+        provider = self._create_provider(["https://searx.example.org"])
+        resp = provider.search("AAPL stock", max_results=5, days=7)
+
+        self.assertTrue(resp.success)
+        self.assertEqual(len(resp.results), 1)
+        self.assertEqual(resp.results[0].title, "Retried Article")
+        # 首次空结果 + 重试两次，共 3 次请求
+        self.assertEqual(mock_get.call_count, 3)
+
+    @patch("src.search_service._get_with_retry")
     def test_self_hosted_uses_description_when_content_missing(self, mock_get):
         mock_get.return_value = self._response(
             json_payload={
@@ -166,20 +196,18 @@ class TestSearXNGSearchProvider(unittest.TestCase):
         self.assertEqual(resp.results[0].title, "Valid")
 
     @patch("src.search_service._get_with_retry")
-    def test_time_range_mapping(self, mock_get):
+    def test_news_category_no_time_range(self, mock_get):
+        """SearXNG 新闻搜索应显式指定稳定新闻引擎且不传 time_range，
+        时效过滤由 DSA 端按 publishedDate 处理。"""
         mock_get.return_value = self._response(json_payload={"results": []})
         provider = self._create_provider(["https://searx.example.org"])
 
-        cases = [
-            (1, "day"),
-            (7, "week"),
-            (30, "month"),
-            (31, "year"),
-        ]
-        for days, expected in cases:
+        for days in (1, 7, 30, 31):
             with self.subTest(days=days):
                 provider.search("query", max_results=5, days=days)
-                self.assertEqual(mock_get.call_args[1]["params"]["time_range"], expected)
+                params = mock_get.call_args[1]["params"]
+                self.assertIn("duckduckgo news", params.get("engines", ""))
+                self.assertNotIn("time_range", params)
 
     @patch("src.search_service._get_with_retry")
     def test_non_json_response_returns_failure(self, mock_get):
